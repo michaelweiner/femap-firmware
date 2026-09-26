@@ -184,7 +184,8 @@ void phone_fsm_process(void)
 
     case PHONE_AUDIO_DISCONNECTED_FROM_CALL:
         if ((audio_state == HFPAUDIO_CONNECTED) &&
-            (hfp_state == HFPSTAT_ACTIVE_CALL || hfp_state == HFPSTAT_OUTGOING_CALL))
+            (hfp_state == HFPSTAT_ACTIVE_CALL ||
+             hfp_state == HFPSTAT_OUTGOING_CALL))
         {
             HAL_GPIO_WritePin(VOICE_EN_GPIO_Port, VOICE_EN_Pin, GPIO_PIN_SET);
             phone_state = PHONE_ACTIVE_CALL;

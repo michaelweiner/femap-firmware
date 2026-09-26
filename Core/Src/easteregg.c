@@ -17,8 +17,9 @@
  * CPU involvement until stop_easteregg() tears it down.
  */
 
-#define TIM4_ARR_DEFAULT 39u  /* CubeMX default — keep in sync with MX_TIM4_Init */
-#define TIM4_ARR_8KHZ 1999u   /* 16 MHz / 2000 = 8 kHz */
+#define TIM4_ARR_DEFAULT                                                       \
+    39u /* CubeMX default — keep in sync with MX_TIM4_Init */
+#define TIM4_ARR_8KHZ 1999u /* 16 MHz / 2000 = 8 kHz */
 
 static TIM_HandleTypeDef *s_htim_dac = NULL;
 static DAC_HandleTypeDef *s_hdac = NULL;
