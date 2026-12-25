@@ -51,7 +51,7 @@ void start_easteregg(void)
     hdma->Init.MemDataAlignment = DMA_MDATAALIGN_BYTE;
     HAL_DMA_Init(hdma);
 
-    HAL_GPIO_WritePin(VOICE_EN_GPIO_Port, VOICE_EN_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(VOICE_EN_GPIO_Port, VOICE_EN_Pin, GPIO_PIN_SET);
     HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);
     HAL_TIM_PWM_Start(s_htim_dac, TIM_CHANNEL_1);
 
@@ -76,6 +76,7 @@ void stop_easteregg(void)
     DMA_HandleTypeDef *hdma = s_hdac->DMA_Handle1;
 
     HAL_OPAMP_Stop(s_hopamp);
+    HAL_GPIO_WritePin(VOICE_EN_GPIO_Port, VOICE_EN_Pin, GPIO_PIN_RESET);
     HAL_DAC_Stop_DMA(s_hdac, DAC_CHANNEL_1);
     HAL_TIM_PWM_Stop(s_htim_dac, TIM_CHANNEL_1);
     HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);

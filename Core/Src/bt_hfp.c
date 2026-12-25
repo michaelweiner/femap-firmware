@@ -95,6 +95,7 @@ static void UART_RxISR_Relay(UART_HandleTypeDef *huart)
 
 void bt_hfp_init(UART_HandleTypeDef *huart_at, UART_HandleTypeDef *huart_relay)
 {
+    HAL_GPIO_WritePin(BT_PWR_GPIO_Port, BT_PWR_Pin, GPIO_PIN_SET);
     HAL_GPIO_WritePin(BT_RESET_GPIO_Port, BT_RESET_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(BT_EN_GPIO_Port, BT_EN_Pin, GPIO_PIN_RESET);
     HAL_Delay(2000);

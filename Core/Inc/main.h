@@ -70,6 +70,10 @@ void Error_Handler(void);
 #define BT_RESET_GPIO_Port GPIOA
 #define Dialtone_VDIV_Pin GPIO_PIN_5
 #define Dialtone_VDIV_GPIO_Port GPIOA
+#define CHG_INT_Pin GPIO_PIN_4
+#define CHG_INT_GPIO_Port GPIOC
+#define CHG_RST_Pin GPIO_PIN_5
+#define CHG_RST_GPIO_Port GPIOC
 #define VOICE_EN_Pin GPIO_PIN_2
 #define VOICE_EN_GPIO_Port GPIOB
 #define LED_Pin GPIO_PIN_12
@@ -82,6 +86,8 @@ void Error_Handler(void);
 #define nsa_GPIO_Port GPIOC
 #define nsi_Pin GPIO_PIN_7
 #define nsi_GPIO_Port GPIOC
+#define BT_PWR_Pin GPIO_PIN_10
+#define BT_PWR_GPIO_Port GPIOC
 
 /* USER CODE BEGIN Private defines */
 
