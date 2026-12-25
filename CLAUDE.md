@@ -15,8 +15,8 @@ cmake --preset Debug && cmake --build --preset Debug
 # Configure + build Release
 cmake --preset Release && cmake --build --preset Release
 
-# Format code (runs clang-format on own sources)
-cmake --build --preset format
+# Format code (runs clang-format on own sources; configure the format preset once first)
+cmake --preset format && cmake --build --preset format
 
 # Flash to device
 st-flash --connect-under-reset write build/Debug/femap_firmware.bin 0x08000000
@@ -39,6 +39,7 @@ STM32CubeMX generated code is protected by `/* USER CODE BEGIN */` / `/* USER CO
 - `uart_debug.c/h` — debug UART TX FIFO + stdio hook
 - `ringer.c/h` — electromechanical bell
 - `tone.c/h` — dial/busy tone synthesis
+- `power.c/h` — charger IC detection (BQ25640), future battery monitoring
 
 ## Architecture
 

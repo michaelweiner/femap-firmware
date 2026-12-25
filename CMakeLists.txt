@@ -21,6 +21,7 @@ set(USER_SOURCES
     Core/Src/uart_debug.c
     Core/Src/bt_hfp.c
     Core/Src/phone_fsm.c
+    Core/Src/power.c
 )
 
 set(USER_HEADERS
@@ -32,6 +33,7 @@ set(USER_HEADERS
     Core/Inc/uart_debug.h
     Core/Inc/bt_hfp.h
     Core/Inc/phone_fsm.h
+    Core/Inc/power.h
 )
 
 # Define the build type

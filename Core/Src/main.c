@@ -31,6 +31,7 @@
 #include "tone.h"
 #include "easteregg.h"
 #include "rotary.h"
+#include "power.h"
 #include "uart_debug.h"
 #include "bt_hfp.h"
 #include "phone_fsm.h"
@@ -72,9 +73,6 @@ DMA_HandleTypeDef hdma_tim1_ch1;
 DMA_HandleTypeDef hdma_tim1_ch3;
 
 /* USER CODE BEGIN PV */
-
-#define MP2722_REGISTERS 23
-uint8_t i2c_buffer[MP2722_REGISTERS];
 
 /* USER CODE END PV */
 
@@ -166,14 +164,8 @@ int main(void)
   bt_hfp_init(&hlpuart1, &huart2);
   phone_fsm_init(&hlpuart1);
 
-  HAL_I2C_Master_Transmit(&hi2c2, 0x03f<<1, (uint8_t*)"\x00", 1, 1000);
-  HAL_I2C_Master_Receive(&hi2c2, 0x3f<<1, i2c_buffer, MP2722_REGISTERS, 1000);
-  iprintf("i2c=");
-  for(size_t i=0; i<MP2722_REGISTERS; ++i)
-  {
-    iprintf("%02x", i2c_buffer[i]);
-  }
-  iprintf("\n");
+  power_init(&hi2c2);
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
