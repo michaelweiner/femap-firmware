@@ -1,5 +1,6 @@
 #include "rotary.h"
 #include "main.h"
+#include "tone.h"
 #include <string.h>
 #include <sys/types.h>
 
@@ -40,6 +41,7 @@ int read_rotary(uint8_t *pau8Digit, size_t *len)
                 }
             }
             ++pau8Digit[pos];
+            dialclick_set(1);
             while (HAL_GPIO_ReadPin(nsi_GPIO_Port, nsi_Pin) == GPIO_PIN_RESET)
             {
                 HAL_Delay(1);
@@ -50,6 +52,7 @@ int read_rotary(uint8_t *pau8Digit, size_t *len)
                     return 0;
                 }
             }
+            dialclick_set(0);
         }
         else
         {

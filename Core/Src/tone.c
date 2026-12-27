@@ -140,3 +140,52 @@ void stop_dialtone()
     HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(VOICE_EN_GPIO_Port, VOICE_EN_Pin, GPIO_PIN_RESET);
 }
+
+/*
+ * Dial clicks: while the rotary dial runs back, the DAC output is stepped
+ * between mid-scale and mid-scale + DIALCLICK_STEP following the NSI contact.
+ * Each step is heard as a click in the handset, like on a real line.
+ *
+ * DAC1 is normally triggered by TIM4 (gated by TIM3), so for click mode the
+ * channel is reconfigured without trigger, which makes DHR writes take effect
+ * immediately. stop_dialclick() restores the TIM4 trigger for the dial tone
+ * and easteregg paths.
+ */
+static void dac_set_trigger(uint32_t trigger)
+{
+    DAC_ChannelConfTypeDef sConfig = {0};
+
+    sConfig.DAC_SampleAndHold = DAC_SAMPLEANDHOLD_DISABLE;
+    sConfig.DAC_Trigger = trigger;
+    sConfig.DAC_OutputBuffer = DAC_OUTPUTBUFFER_ENABLE;
+    sConfig.DAC_ConnectOnChipPeripheral = DAC_CHIPCONNECT_DISABLE;
+    sConfig.DAC_UserTrimming = DAC_TRIMMING_FACTORY;
+    HAL_DAC_ConfigChannel(s_hdac, &sConfig, DAC_CHANNEL_1);
+}
+
+void start_dialclick(void)
+{
+    dac_set_trigger(DAC_TRIGGER_NONE);
+    HAL_DAC_SetValue(s_hdac, DAC_CHANNEL_1, DAC_ALIGN_12B_R, DIALCLICK_MID);
+    HAL_DAC_Start(s_hdac, DAC_CHANNEL_1);
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);
+    HAL_Delay(1);
+    HAL_OPAMP_Start(s_hopamp);
+    HAL_GPIO_WritePin(VOICE_EN_GPIO_Port, VOICE_EN_Pin, GPIO_PIN_SET);
+}
+
+void dialclick_set(int open)
+{
+    HAL_DAC_SetValue(s_hdac, DAC_CHANNEL_1, DAC_ALIGN_12B_R,
+                     open ? (DIALCLICK_MID + DIALCLICK_STEP) : DIALCLICK_MID);
+}
+
+void stop_dialclick(void)
+{
+    HAL_DAC_SetValue(s_hdac, DAC_CHANNEL_1, DAC_ALIGN_12B_R, DIALCLICK_MID);
+    HAL_OPAMP_Stop(s_hopamp);
+    HAL_DAC_Stop(s_hdac, DAC_CHANNEL_1);
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(VOICE_EN_GPIO_Port, VOICE_EN_Pin, GPIO_PIN_RESET);
+    dac_set_trigger(DAC_TRIGGER_T4_TRGO);
+}

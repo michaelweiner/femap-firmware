@@ -96,7 +96,9 @@ void phone_fsm_process(void)
             stop_dialtone();
             num_len = sizeof(number) - 1;
 
+            start_dialclick();
             read_rotary(number, &num_len);
+            stop_dialclick();
             count_to_ascii(number, num_len);
             iprintf("(%08" PRIu32 ") dialed=%s\n", HAL_GetTick(), number);
             siprintf(command, "AT+HFPDIAL=%s\r\n", number);
