@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <inttypes.h>
 
 #include "bt_hfp.h"
 #include "easteregg.h"
@@ -97,7 +98,7 @@ void phone_fsm_process(void)
 
             read_rotary(number, &num_len);
             count_to_ascii(number, num_len);
-            iprintf("dialed=%s\n", number);
+            iprintf("(%08" PRIu32 ") dialed=%s\n", HAL_GetTick(), number);
             siprintf(command, "AT+HFPDIAL=%s\r\n", number);
             /* check again if Gabelumschalter is still active */
             pin_gu = HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_3);
@@ -217,7 +218,7 @@ void phone_fsm_process(void)
     }
     if (old_phone_state != phone_state)
     {
-        iprintf("state=%u\n", phone_state);
+        iprintf("(%08" PRIu32 ") state=%u\n", HAL_GetTick(), phone_state);
     }
 
     if ((phone_state == PHONE_IDLE) && bt_hfp_uart_done() &&
