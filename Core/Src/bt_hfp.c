@@ -1,10 +1,10 @@
 #include "bt_hfp.h"
 #include "main.h"
 #include "uart_debug.h"
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <inttypes.h>
 
 #define UART_BUFFER_SIZE 256
 
@@ -130,7 +130,8 @@ void bt_hfp_process(void)
     size_t response_len =
         strcpy_v(uart_response_nv, uart_response, UART_BUFFER_SIZE);
     response_len = (response_len < UART_BUFFER_SIZE) ? response_len : 0;
-    iprintf("(%08" PRIu32 ") recv='%s' (%u)\n", HAL_GetTick(), uart_response_nv, response_len);
+    iprintf("(%08" PRIu32 ") recv='%s' (%u)\n", HAL_GetTick(), uart_response_nv,
+            response_len);
 
     if ((response_len > 9) && (!memcmp(uart_response_nv, "+HFPSTAT=", 9)))
     {

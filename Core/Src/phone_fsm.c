@@ -1,8 +1,8 @@
 #include "phone_fsm.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
-#include <inttypes.h>
 
 #include "bt_hfp.h"
 #include "easteregg.h"
