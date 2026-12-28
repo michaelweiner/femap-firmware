@@ -20,10 +20,15 @@ enum phone_state_t
     PHONE_INCOMING_CALL,
     PHONE_AUDIO_DISCONNECTED_FROM_CALL,
     PHONE_KEIN_ANSCHLUSS,
-    PHONE_ERROR
+    PHONE_ERROR,
+    PHONE_DIALING
 };
 
+/* max. time between AT+HFPDIAL and the BT module reporting the call */
+#define DIAL_TIMEOUT_MS 5000U
+
 static enum phone_state_t phone_state = PHONE_IDLE;
+static uint32_t dial_tick = 0;
 static UART_HandleTypeDef *huart_at = NULL;
 
 void phone_fsm_init(UART_HandleTypeDef *huart) { huart_at = huart; }
@@ -113,11 +118,9 @@ void phone_fsm_process(void)
                 }
                 else
                 {
-                    HAL_UART_Transmit(huart_at, (const uint8_t *)command,
-                                      strlen(command), 100);
-                    HAL_GPIO_WritePin(VOICE_EN_GPIO_Port, VOICE_EN_Pin,
-                                      GPIO_PIN_SET);
-                    phone_state = PHONE_ACTIVE_CALL;
+                    bt_hfp_send(command);
+                    dial_tick = HAL_GetTick();
+                    phone_state = PHONE_DIALING;
                 }
             }
             else
@@ -144,10 +147,8 @@ void phone_fsm_process(void)
         }
         else if (pin_gu == GPIO_PIN_SET)
         {
-            uint8_t command[] = "AT+HFPANSW\r\n";
             stop_bell();
-            HAL_UART_Transmit(huart_at, command, strlen((const char *)command),
-                              100);
+            bt_hfp_send("AT+HFPANSW\r\n");
             HAL_Delay(100);
             HAL_GPIO_WritePin(VOICE_EN_GPIO_Port, VOICE_EN_Pin, GPIO_PIN_SET);
             phone_state = PHONE_ACTIVE_CALL;
@@ -157,9 +158,7 @@ void phone_fsm_process(void)
     case PHONE_ACTIVE_CALL:
         if (pin_gu == GPIO_PIN_RESET)
         {
-            uint8_t command[] = "AT+HFPCHUP\r\n";
-            HAL_UART_Transmit(huart_at, command, strlen((const char *)command),
-                              100);
+            bt_hfp_send("AT+HFPCHUP\r\n");
             HAL_GPIO_WritePin(VOICE_EN_GPIO_Port, VOICE_EN_Pin, GPIO_PIN_RESET);
             phone_state = PHONE_IDLE;
         }
@@ -179,8 +178,7 @@ void phone_fsm_process(void)
                 count_to_ascii(&digit, 1);
                 iprintf("dtmf=%c\n", digit);
                 siprintf(command, "AT+HFPDTMF=%c\r\n", digit);
-                HAL_UART_Transmit(huart_at, (const uint8_t *)command,
-                                  strlen(command), 100);
+                bt_hfp_send(command);
             }
         }
         break;
@@ -215,12 +213,37 @@ void phone_fsm_process(void)
         }
         break;
 
+    case PHONE_DIALING:
+        if (pin_gu == GPIO_PIN_RESET)
+        {
+            /* the call may have been started without being reported yet */
+            bt_hfp_send("AT+HFPCHUP\r\n");
+            phone_state = PHONE_IDLE;
+        }
+        else if ((hfp_state == HFPSTAT_OUTGOING_CALL) ||
+                 (hfp_state == HFPSTAT_ACTIVE_CALL))
+        {
+            HAL_GPIO_WritePin(VOICE_EN_GPIO_Port, VOICE_EN_Pin, GPIO_PIN_SET);
+            phone_state = PHONE_ACTIVE_CALL;
+        }
+        else if ((HAL_GetTick() - dial_tick) > DIAL_TIMEOUT_MS)
+        {
+            iprintf("(%08" PRIu32 ") dial timeout\n", HAL_GetTick());
+            /* make sure a late call does not go out behind the busy tone */
+            bt_hfp_send("AT+HFPCHUP\r\n");
+            start_dialtone(DIALTONE_GASSENBESETZTTON);
+            phone_state = PHONE_ERROR;
+        }
+        break;
+
     default:
         break;
     }
     if (old_phone_state != phone_state)
     {
-        iprintf("(%08" PRIu32 ") state=%u\n", HAL_GetTick(), phone_state);
+        iprintf("(%08" PRIu32 ") state=%u", HAL_GetTick(), phone_state);
+        bt_hfp_print_stats();
+        iprintf("\n");
     }
 
     if ((phone_state == PHONE_IDLE) && bt_hfp_uart_done() &&
