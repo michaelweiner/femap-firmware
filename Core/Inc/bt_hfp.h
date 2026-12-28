@@ -25,5 +25,7 @@ int bt_hfp_uart_done(void);
 enum hfpstat_t bt_hfp_get_stat(void);
 enum hfpaudio_t bt_hfp_get_audio(void);
 int bt_hfp_audio_changed(void);
+HAL_StatusTypeDef bt_hfp_send(const char *cmd);
+void bt_hfp_print_stats(void);
 
 #endif /* BT_HFP_H */

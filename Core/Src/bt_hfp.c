@@ -7,6 +7,8 @@
 #include <string.h>
 
 #define UART_BUFFER_SIZE 256
+/* max. time to wait for queued relay bytes before sending an own command */
+#define BT_SEND_RELAY_WAIT_MS 20U
 
 static volatile uint8_t uart_buffer[UART_BUFFER_SIZE];
 static volatile uint8_t uart_response[UART_BUFFER_SIZE];
@@ -18,6 +20,17 @@ static uint8_t uart_response_nv[UART_BUFFER_SIZE];
 static enum hfpstat_t hfpstat = HFPSTAT_UNSUPPORTED;
 static enum hfpaudio_t hfpaudio = HFPAUDIO_DISCONNECTED;
 static int audio_changed = 0;
+
+static UART_HandleTypeDef *s_huart_at = NULL;
+static UART_HandleTypeDef *s_huart_relay = NULL;
+
+/* set while an own AT command is sent, relayed bytes are dropped meanwhile */
+static volatile int relay_suspended = 0;
+
+/* statistics, readable via GDB and printed by bt_hfp_print_stats() */
+static volatile uint32_t relay_rx_count = 0;
+static volatile uint32_t relay_drop_count = 0;
+static volatile uint32_t uart_err_count = 0;
 
 /* ------------------------------------------------------------------ */
 /* Internal helpers                                                     */
@@ -56,6 +69,15 @@ static void UART_RxISR_AT(UART_HandleTypeDef *huart)
     uhdata = (uint16_t)READ_REG(huart->Instance->RDR);
     uart_byte = (uint8_t)(uhdata & 0xff);
 
+    /* a corrupted byte (e.g. glitch while the module is in reset) would
+     * prefix the next line and make it unparsable, so drop the line */
+    if (huart->ErrorCode &
+        (HAL_UART_ERROR_PE | HAL_UART_ERROR_FE | HAL_UART_ERROR_NE))
+    {
+        uart_buffer_pos = 0;
+        return;
+    }
+
     if (uart_byte == '\r')
     {
         /* do nothing */
@@ -77,45 +99,110 @@ static void UART_RxISR_AT(UART_HandleTypeDef *huart)
     {
         uart_buffer[uart_buffer_pos++] = uart_byte;
     }
-    else /* overflow, disable interrupt */
+    else /* overflow, discard the line */
     {
-        ATOMIC_CLEAR_BIT(huart->Instance->CR1,
-                         (USART_CR1_RXNEIE | USART_CR1_PEIE));
+        uart_buffer_pos = 0;
     }
 }
 
 static void UART_RxISR_Relay(UART_HandleTypeDef *huart)
 {
+    /* always read RDR to clear RXNE */
     uint16_t uhdata = (uint16_t)READ_REG(huart->Instance->RDR);
+
+    /*
+     * HAL sets ErrorCode before calling RxISR, so a byte received with
+     * parity, framing or noise error is detected here. Such bytes are most
+     * likely caused by interference on an open RX line and must not reach the
+     * BT module, as they would corrupt its AT line buffer.
+     */
+    if (relay_suspended ||
+        (huart->ErrorCode &
+         (HAL_UART_ERROR_PE | HAL_UART_ERROR_FE | HAL_UART_ERROR_NE)))
+    {
+        ++relay_drop_count;
+        return;
+    }
+    ++relay_rx_count;
     uart_debug_relay_to_bt((uint8_t)(uhdata & 0xff));
+}
+
+static void restart_rx(UART_HandleTypeDef *huart,
+                       void (*rx_isr)(UART_HandleTypeDef *))
+{
+    /* discard errors and data latched while reception was not running */
+    __HAL_UART_CLEAR_FLAG(huart, UART_CLEAR_PEF | UART_CLEAR_FEF |
+                                     UART_CLEAR_NEF | UART_CLEAR_OREF);
+    __HAL_UART_SEND_REQ(huart, UART_RXDATA_FLUSH_REQUEST);
+    HAL_UART_Receive_IT(huart, dummy_buffer, sizeof(dummy_buffer));
+    huart->RxISR = rx_isr;
+}
+
+/*
+ * Overrun is a blocking error for HAL: reception has been stopped
+ * (UART_EndRxTransfer) before this callback is called, so it has to be
+ * restarted here. Other errors (PE, FE, NE) are non-blocking.
+ */
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+    ++uart_err_count;
+    if ((huart->ErrorCode & HAL_UART_ERROR_ORE) == 0U)
+    {
+        return;
+    }
+    if (huart == s_huart_at)
+    {
+        uart_buffer_pos = 0;
+        restart_rx(huart, UART_RxISR_AT);
+    }
+    else if (huart == s_huart_relay)
+    {
+        restart_rx(huart, UART_RxISR_Relay);
+    }
 }
 
 /* ------------------------------------------------------------------ */
 /* Public API                                                           */
 /* ------------------------------------------------------------------ */
 
+/* delay while processing (and logging) lines received from the BT module */
+static void delay_process(uint32_t ms)
+{
+    uint32_t start = HAL_GetTick();
+    while ((HAL_GetTick() - start) < ms)
+    {
+        bt_hfp_process();
+    }
+}
+
 void bt_hfp_init(UART_HandleTypeDef *huart_at, UART_HandleTypeDef *huart_relay)
 {
+    s_huart_at = huart_at;
+    s_huart_relay = huart_relay;
+
+    /* receive (and log) everything the module sends during startup */
+    restart_rx(huart_at, UART_RxISR_AT);
+
     HAL_GPIO_WritePin(BT_PWR_GPIO_Port, BT_PWR_Pin, GPIO_PIN_SET);
     HAL_GPIO_WritePin(BT_RESET_GPIO_Port, BT_RESET_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(BT_EN_GPIO_Port, BT_EN_Pin, GPIO_PIN_RESET);
-    HAL_Delay(2000);
+    delay_process(2000);
     HAL_GPIO_WritePin(BT_RESET_GPIO_Port, BT_RESET_Pin, GPIO_PIN_SET);
-    HAL_Delay(2000);
+    delay_process(2000);
     HAL_GPIO_WritePin(BT_EN_GPIO_Port, BT_EN_Pin, GPIO_PIN_SET);
-    HAL_Delay(2000);
+    delay_process(2000);
     HAL_GPIO_WritePin(BT_EN_GPIO_Port, BT_EN_Pin, GPIO_PIN_RESET);
-    HAL_Delay(200);
+    delay_process(200);
 
-    HAL_UART_Receive_IT(huart_relay, dummy_buffer, sizeof(dummy_buffer));
-    huart_relay->RxISR = UART_RxISR_Relay;
+    restart_rx(huart_relay, UART_RxISR_Relay);
 
-    HAL_UART_Receive_IT(huart_at, dummy_buffer, sizeof(dummy_buffer));
-    huart_at->RxISR = UART_RxISR_AT;
-
-    while (uart_response_ready == 1)
-        ;
-    uart_response_ready = 0;
+    /* errors caused by the module startup are logged, but not counted */
+    iprintf("(%08" PRIu32 ") bt init", HAL_GetTick());
+    bt_hfp_print_stats();
+    iprintf("\n");
+    relay_rx_count = 0;
+    relay_drop_count = 0;
+    uart_err_count = 0;
 }
 
 void bt_hfp_process(void)
@@ -148,6 +235,43 @@ void bt_hfp_process(void)
         }
     }
     iprintf("(%08" PRIu32 ") s=%u,a=%u\r\n", HAL_GetTick(), hfpstat, hfpaudio);
+}
+
+HAL_StatusTypeDef bt_hfp_send(const char *cmd)
+{
+    static const uint8_t crlf[] = "\r\n";
+    HAL_StatusTypeDef status;
+    uint32_t start = HAL_GetTick();
+
+    /* keep relayed bytes from getting mixed into the command */
+    relay_suspended = 1;
+    while (!uart_debug_relay_idle() &&
+           ((HAL_GetTick() - start) < BT_SEND_RELAY_WAIT_MS))
+    {
+    }
+
+    /* leading CRLF terminates any partial line left in the module */
+    status = HAL_UART_Transmit(s_huart_at, crlf, sizeof(crlf) - 1, 100);
+    if (status == HAL_OK)
+    {
+        status = HAL_UART_Transmit(s_huart_at, (const uint8_t *)cmd,
+                                   strlen(cmd), 100);
+    }
+    relay_suspended = 0;
+
+    if (status != HAL_OK)
+    {
+        iprintf("(%08" PRIu32 ") send failed (%d)\n", HAL_GetTick(),
+                (int)status);
+    }
+    return status;
+}
+
+void bt_hfp_print_stats(void)
+{
+    iprintf(
+        " rx=%" PRIu32 " drop=%" PRIu32 " err=%" PRIu32 " dbg_drop=%" PRIu32,
+        relay_rx_count, relay_drop_count, uart_err_count, uart_debug_dropped());
 }
 
 int bt_hfp_uart_done(void)
