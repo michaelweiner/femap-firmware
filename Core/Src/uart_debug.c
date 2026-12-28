@@ -1,6 +1,7 @@
 #include "uart_debug.h"
 
-#define UART_TX_FIFO_SIZE 100
+/* large enough for bursts of BT module lines being logged (~200 chars) */
+#define UART_TX_FIFO_SIZE 1024
 
 struct uart_tx_fifo
 {
@@ -8,6 +9,7 @@ struct uart_tx_fifo
     uint8_t buf[UART_TX_FIFO_SIZE];
     size_t inpos;
     size_t outpos;
+    uint32_t dropped; /* bytes discarded because the FIFO was full */
 };
 
 static struct uart_tx_fifo fifo_debug;
@@ -57,6 +59,10 @@ static void fifo_enqueue(struct uart_tx_fifo *fifo,
             huart->TxISR = tx_isr;
             ATOMIC_SET_BIT(huart->Instance->CR1, USART_CR1_TXEIE);
         }
+        else
+        {
+            ++fifo->dropped;
+        }
     }
 }
 
@@ -66,9 +72,10 @@ static void fifo_enqueue(struct uart_tx_fifo *fifo,
 
 int __io_putchar(int ch)
 {
-    HAL_NVIC_DisableIRQ(LPUART1_IRQn);
+    /* fifo_debug is drained by the USART2 ISR, keep it out while enqueuing */
+    HAL_NVIC_DisableIRQ(USART2_IRQn);
     fifo_enqueue(&fifo_debug, uart_debug_tx_isr, ch & 0xff);
-    HAL_NVIC_EnableIRQ(LPUART1_IRQn);
+    HAL_NVIC_EnableIRQ(USART2_IRQn);
     return ch;
 }
 
@@ -79,13 +86,21 @@ int __io_putchar(int ch)
 void uart_debug_init(UART_HandleTypeDef *huart_debug,
                      UART_HandleTypeDef *huart_relay_target)
 {
-    fifo_debug = (struct uart_tx_fifo){huart_debug, {0}, 0, 0};
-    fifo_relay = (struct uart_tx_fifo){huart_relay_target, {0}, 0, 0};
+    fifo_debug = (struct uart_tx_fifo){huart_debug, {0}, 0, 0, 0};
+    fifo_relay = (struct uart_tx_fifo){huart_relay_target, {0}, 0, 0, 0};
 }
 
 void uart_debug_relay_to_bt(uint8_t c)
 {
     fifo_enqueue(&fifo_relay, uart_relay_tx_isr, c);
+}
+
+uint32_t uart_debug_dropped(void) { return fifo_debug.dropped; }
+
+int uart_debug_relay_idle(void)
+{
+    return (fifo_relay.inpos == fifo_relay.outpos) &&
+           !HAL_IS_BIT_SET(fifo_relay.huart->Instance->CR1, USART_CR1_TXEIE);
 }
 
 int uart_debug_tx_done(void)
