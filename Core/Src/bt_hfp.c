@@ -10,6 +10,32 @@
 /* max. time to wait for queued relay bytes before sending an own command */
 #define BT_SEND_RELAY_WAIT_MS 20U
 
+/*
+ * BT module startup sequence timing, determined on hardware with a warm reset
+ * (phone connected before): lowest value passing + >= 200 ms margin, each
+ * confirmed with 20 resets. Shorter values make the module's first connect
+ * attempt start too early, which the phone rejects; the retry comes ~5 s later.
+ */
+#ifndef BT_INIT_PWR_MS
+#define BT_INIT_PWR_MS 1075U /* power on, module held in reset (fail: 750) */
+#endif
+#ifndef BT_INIT_RESET_MS
+#define BT_INIT_RESET_MS 1700U /* reset released, before EN (fail: 1375) */
+#endif
+#ifndef BT_INIT_EN_MS
+#define BT_INIT_EN_MS 1325U /* EN pulse width (fail: 1000) */
+#endif
+/*
+ * max. wait for the reconnect to the paired device after the EN pulse. The
+ * first connect attempt starts ~0.8 s after EN and took up to 3.15 s. In ~3%
+ * of warm resets the phone rejects the first attempt; that is deliberately not
+ * waited for (busy tone), the module's own retry (AT+AUTOCONN) connects ~5 s
+ * later and the next off-hook gives the dial tone.
+ */
+#ifndef BT_INIT_CONNECT_TIMEOUT_MS
+#define BT_INIT_CONNECT_TIMEOUT_MS 4500U
+#endif
+
 static volatile uint8_t uart_buffer[UART_BUFFER_SIZE];
 static volatile uint8_t uart_response[UART_BUFFER_SIZE];
 static volatile uint8_t uart_response_ready = 0;
@@ -186,13 +212,12 @@ void bt_hfp_init(UART_HandleTypeDef *huart_at, UART_HandleTypeDef *huart_relay)
     HAL_GPIO_WritePin(BT_PWR_GPIO_Port, BT_PWR_Pin, GPIO_PIN_SET);
     HAL_GPIO_WritePin(BT_RESET_GPIO_Port, BT_RESET_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(BT_EN_GPIO_Port, BT_EN_Pin, GPIO_PIN_RESET);
-    delay_process(2000);
+    delay_process(BT_INIT_PWR_MS);
     HAL_GPIO_WritePin(BT_RESET_GPIO_Port, BT_RESET_Pin, GPIO_PIN_SET);
-    delay_process(2000);
+    delay_process(BT_INIT_RESET_MS);
     HAL_GPIO_WritePin(BT_EN_GPIO_Port, BT_EN_Pin, GPIO_PIN_SET);
-    delay_process(2000);
+    delay_process(BT_INIT_EN_MS);
     HAL_GPIO_WritePin(BT_EN_GPIO_Port, BT_EN_Pin, GPIO_PIN_RESET);
-    delay_process(200);
 
     restart_rx(huart_relay, UART_RxISR_Relay);
 
@@ -203,6 +228,17 @@ void bt_hfp_init(UART_HandleTypeDef *huart_at, UART_HandleTypeDef *huart_relay)
     relay_rx_count = 0;
     relay_drop_count = 0;
     uart_err_count = 0;
+
+    /* wait for the reconnect, so that the phone FSM starts with valid state */
+    uint32_t start = HAL_GetTick();
+    while ((hfpstat < HFPSTAT_CONNECTED) &&
+           ((HAL_GetTick() - start) < BT_INIT_CONNECT_TIMEOUT_MS))
+    {
+        bt_hfp_process();
+    }
+    iprintf("(%08" PRIu32 ") bt connect %s after %" PRIu32 " ms\n",
+            HAL_GetTick(), (hfpstat >= HFPSTAT_CONNECTED) ? "ok" : "timeout",
+            HAL_GetTick() - start);
 }
 
 void bt_hfp_process(void)
